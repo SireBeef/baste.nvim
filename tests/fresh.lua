@@ -54,7 +54,9 @@ if vim.fn.maparg("<Plug>(baste-ask)", "n") == "" then
 end
 
 vim.cmd("Baste demo")
-if #vim.api.nvim_tabpage_list_wins(0) ~= 2 then
+if not vim.wait(5000, function()
+  return #vim.api.nvim_tabpage_list_wins(0) == 2
+end, 20) then
   fail(":Baste demo without setup did not open the pane")
 end
 if vim.fn.maparg("<leader>ba", "n") ~= "" then

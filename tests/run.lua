@@ -34,7 +34,7 @@ function _G.wait_for(pred, what)
   end
 end
 
-for _, name in ipairs({ "core", "pane", "changeset", "lifecycle", "claude", "config", "version" }) do
+for _, name in ipairs({ "core", "pane", "changeset", "lifecycle", "demo", "claude", "config", "version" }) do
   dofile(root .. "/tests/" .. name .. ".lua")
 end
 

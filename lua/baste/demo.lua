@@ -1,10 +1,7 @@
+local actions = require("baste.actions")
 local buffers = require("baste.buffers")
 local claude = require("baste.backend.claude")
 local config = require("baste.config")
-local core = require("baste.core")
-local events = require("baste.events")
-local session = require("baste.session")
-local state = require("baste.state")
 
 local M = {}
 
@@ -20,6 +17,9 @@ M.files = {
     "",
     "function M.move(menu, delta)",
     "  menu.selected = menu.selected + delta",
+    "  if menu.selected < 1 then",
+    "    menu.selected = 1",
+    "  end",
     "  return menu",
     "end",
     "",
@@ -44,23 +44,21 @@ M.files = {
 }
 
 M.reply = table.concat({
-  "COMMENT: wrap the selection and guard the unknown-key and empty cases",
+  "COMMENT: wrap with modulo instead of clamping",
   "FILE: menu.lua",
   "<<<<<<< FIND",
-  "  return { items = items, selected = 1 }",
+  "function M.new(items)",
   "=======",
-  "  return { items = items, selected = 1, wrap = true }",
+  "function M.new(items)",
+  '  assert(#items > 0, "a menu needs at least one item")',
   ">>>>>>> REPLACE",
   "<<<<<<< FIND",
   "  menu.selected = menu.selected + delta",
+  "  if menu.selected < 1 then",
+  "    menu.selected = 1",
+  "  end",
   "=======",
-  "  local count = #menu.items",
-  "  menu.selected = (menu.selected - 1 + delta) % count + 1",
-  ">>>>>>> REPLACE",
-  "<<<<<<< FIND",
-  "  return menu.items[menu.selected]",
-  "=======",
-  '  return menu.items[menu.selected] or ""',
+  "  menu.selected = (menu.selected - 1 + delta) % #menu.items + 1",
   ">>>>>>> REPLACE",
   "FILE: input.lua",
   "<<<<<<< FIND",
@@ -70,28 +68,31 @@ M.reply = table.concat({
   ">>>>>>> REPLACE",
 }, "\n")
 
-M.typed = {
-  { find = "  return { items = items, selected = 1 }", replace = "  return { items = items, selected = 1, wrap = true }" },
-  { find = "  menu.selected = menu.selected + delta", replace = "  menu.selected = (menu.selected + delta - 1) % #menu.items + 1" },
-}
-
-M.rewrite_reply = table.concat({
-  "```lua",
-  "  menu.selected = (menu.selected + delta - 1) % #menu.items + 1",
-  "  menu.last_delta = delta",
-  "```",
-}, "\n")
+M.hint = "baste demo: type the proposed change in the left buffer, ]c for the next change, ]f for the other file"
 
 local demo_roots = {}
 local inner
+
+local function answer(prompt, kind)
+  if kind == "ask" then
+    return M.reply
+  elseif kind ~= "rewrite" then
+    return "DONE"
+  end
+  local ours = prompt:match("What they typed there:\n<<<\n(.-)\n>>>")
+  if not ours then
+    return nil, "the demo cannot read a custom rewrite prompt"
+  end
+  return ("```lua\n%s\n```"):format(ours)
+end
 
 function M.request(cmd, prompt, opts, on_done, kind)
   if not demo_roots[opts.cwd] then
     return inner(cmd, prompt, opts, on_done, kind)
   end
   vim.defer_fn(function()
-    on_done(kind == "rewrite" and M.rewrite_reply or "DONE")
-  end, 400)
+    on_done(answer(prompt, kind))
+  end, kind == "rewrite" and 400 or 800)
   return { kill = function() end }
 end
 
@@ -112,17 +113,10 @@ function M.start()
     vim.fn.writefile(lines, dir .. "/" .. name)
   end
   vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/menu.lua"))
-  local buf = vim.api.nvim_get_current_buf()
-  local root = buffers.root_of(buf)
-  demo_roots[root] = true
+  demo_roots[buffers.root_of(vim.api.nvim_get_current_buf())] = true
   install_backend()
-  local cs = state.ensure(root)
-  cs.goal = M.goal
-  session.apply_reply(cs, M.reply)
-  local typed = core.apply_edits(vim.api.nvim_buf_get_lines(buf, 0, -1, false), M.typed)
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, typed)
-  events.on_change(buf)
-  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.notify(M.hint, vim.log.levels.INFO)
+  actions.ask(M.goal)
 end
 
 return M
