@@ -1,0 +1,241 @@
+*baste.txt*    Claude proposes, you type: a live three-way diff in a side pane
+
+==============================================================================
+CONTENTS                                                    *baste-contents*
+
+    1. Introduction ........................... |baste-introduction|
+    2. Setup .................................. |baste-setup|
+    3. Options ................................ |baste-options|
+    4. Commands ............................... |baste-commands|
+    5. Keys and <Plug> maps ................... |baste-keys|
+    6. Prompts ................................ |baste-prompts|
+    7. Highlight groups ....................... |baste-highlights|
+    8. Lua API ................................ |baste-api|
+    9. Health ................................. |baste-health|
+
+==============================================================================
+1. INTRODUCTION                                         *baste-introduction*
+
+You type every change yourself. Claude proposes edits (find and replace, across
+any number of files) and a pane shows where the code should end up as a live
+diff against what you have actually typed. The pane never takes focus and
+follows your cursor line by line.
+
+Per git root there is one change set. For each file it keeps the text when the
+proposal was made (base), where Claude wants it (target) and your live buffer
+(ours). Every render three-way merges them. A hunk where ours equals target is
+done, ours equals base is pending, anything else is diverged. When you diverge
+from a hunk and pause, Claude rewrites only that hunk's target to build on what
+you typed.
+
+Loading the plugin has no side effects: no autocmds, keymaps or highlights are
+created until |baste.setup()| or the first |:Baste| command.
+
+==============================================================================
+2. SETUP                                                       *baste-setup*
+
+                                                            *baste.setup()*
+require("baste").setup({opts})
+
+    Validates {opts}, builds the configuration and activates the plugin.
+    Unknown options produce a warning that names the option. A value of the
+    wrong type raises an error that names its path, for example
+    `pane.size: expected number, got string`.
+
+    With no arguments the default keys are mapped. `keys = false` maps nothing
+    and any single key can be set to `false`.
+
+Without calling setup, |:Baste| works with the defaults and no keys are
+mapped. The <Plug> maps always exist.
+
+==============================================================================
+3. OPTIONS                                                   *baste-options*
+
+Every option with its default. Pass only what you want to change.
+
+>lua
+  -- generated:begin
+  require("baste").setup({
+    backend = {
+      -- Command that starts Claude Code. The prompt and flags are appended to
+      -- it.
+      cmd = { "claude" },
+      -- Read-only tools Claude may use while exploring the project.
+      tools = { "Read", "Grep", "Glob" },
+      -- Let Claude read the project with `tools` before it proposes edits.
+      explore = true,
+      -- Most lines of each file sent in a prompt, centred on the cursor.
+      context_lines = 400,
+      -- Replace the Claude call. Receives cmd, prompt, opts, on_done and kind,
+      -- and returns a job with a kill method.
+      request = nil,
+    },
+    prompts = {
+      -- Opening paragraph shared by every prompt.
+      intro = nil,
+      -- Paragraph that tells Claude to read the project first. Dropped when
+      -- backend.explore is false.
+      explore = nil,
+      -- The edit-block format Claude must reply in.
+      format = nil,
+      -- Whole prompt for an ask.
+      ask = nil,
+      -- Whole prompt for the next step toward the goal.
+      next = nil,
+      -- Whole prompt for improving a selection or function.
+      check = nil,
+      -- Whole prompt for rewriting one diverged hunk.
+      rewrite = nil,
+    },
+    pane = {
+      -- Where the pane opens next to the current window. One of right, left,
+      -- bottom.
+      position = "right",
+      -- Fraction of the screen width (height for bottom) when 1 or less,
+      -- otherwise columns (rows).
+      size = 0.45,
+      -- Scroll the pane to the row that matches your cursor line.
+      follow_cursor = true,
+      -- Show how many changes wait above and below the pane view.
+      indicators = true,
+    },
+    rewrite = {
+      -- Ask Claude to rewrite a hunk's target after you diverge from it and
+      -- pause.
+      enabled = true,
+      -- Pause in milliseconds before a diverged hunk is rewritten.
+      delay_ms = 1500,
+    },
+    -- Debounce in milliseconds between typing and the pane redraw.
+    render_ms = 100,
+    -- When a hunk you matched disappears: on save, or at once. One of
+    -- until_save, immediately.
+    done = "until_save",
+    signs = {
+      -- Sign for a hunk you have not touched. Set signs = false for none.
+      pending = "▸",
+      -- Sign for a hunk where you went your own way.
+      diverged = "≠",
+      -- Sign for a hunk that matches the target.
+      done = "✓",
+    },
+    -- Highlight attributes by group name. They are merged over the
+    -- theme-derived defaults and survive :colorscheme.
+    highlights = {},
+    keys = {
+      -- Ask for a change.
+      ask = "<leader>ba",
+      -- Improve the function under the cursor or the selection (normal and
+      -- visual).
+      check = "<leader>bc",
+      -- Next step toward the current goal.
+      next = "<leader>bn",
+      -- Pick a file from the change set.
+      files = "<leader>bf",
+      -- Redraw the pane now.
+      sync = "<leader>bs",
+      -- Close the change set and the pane.
+      close = "<leader>bq",
+      -- Next hunk that is not done. Buffer-local, chained to your own mapping.
+      next_hunk = "]c",
+      -- Previous hunk that is not done.
+      prev_hunk = "[c",
+      -- Next file with pending changes. Buffer-local, chained to your own
+      -- mapping.
+      next_file = "]f",
+      -- Previous file with pending changes.
+      prev_file = "[f",
+    },
+  })
+  -- generated:end
+<
+
+`signs = false` shows no signs. `keys = false` maps no keys. `done =
+"immediately"` removes a hunk as soon as it matches the target.
+
+==============================================================================
+4. COMMANDS                                                 *baste-commands*
+
+                                                                  *:Baste*
+:Baste [{action} [{goal}]]
+    Run an action. Without {action}, ask. Tab completes the action.
+
+    ask [{goal}]    Ask for a change. Prompts for the goal when omitted.
+    check           Improve the function under the cursor. Accepts a range
+                    (`:'<,'>Baste check`) or a visual selection.
+    next            Next step toward the current goal.
+    files           Pick a file from the change set.
+    sync            Redraw the pane now.
+    close           Close the change set and the pane.
+    reset           Start a fresh Claude conversation for the project.
+    demo            Offline two-file walk-through, no Claude needed.
+
+==============================================================================
+5. KEYS AND <PLUG> MAPS                                          *baste-keys*
+
+Each action has a <Plug> map that always exists, with or without setup:
+
+    <Plug>(baste-ask)          <Plug>(baste-next-hunk)
+    <Plug>(baste-check)        <Plug>(baste-prev-hunk)
+    <Plug>(baste-next)         <Plug>(baste-next-file)
+    <Plug>(baste-files)        <Plug>(baste-prev-file)
+    <Plug>(baste-sync)         <Plug>(baste-reset)
+    <Plug>(baste-close)        <Plug>(baste-demo)
+
+`baste-check` is mapped in normal and visual mode.
+
+The `keys` option maps the first six actions globally. `next_hunk`,
+`prev_hunk`, `next_file` and `prev_file` are buffer-local and only exist in
+buffers that a change set touches. When no hunk or file applies they run the
+mapping you had before, or the built-in key.
+
+==============================================================================
+6. PROMPTS                                                   *baste-prompts*
+
+Every entry of the `prompts` option is a string or a function. A function
+receives a context table and returns the prompt text. A string is a template:
+`{name}` is replaced by the value of that variable and unknown names are left
+alone.
+
+    Variables  intro explore format goal root path cursor first last
+               filetype tools files code before after ours target
+
+`ask`, `next` and `check` build the prompt Claude sees when you ask. `rewrite`
+is used for a diverged hunk. `intro`, `explore` and `format` are the shared
+parts the default prompts include.
+
+==============================================================================
+7. HIGHLIGHT GROUPS                                       *baste-highlights*
+
+Defaults are derived from your colorscheme and set with `default = true`, so
+your own `:highlight` commands win. Entries in the `highlights` option are
+applied after the defaults and again on every |ColorScheme|.
+
+    BasteAdded            new lines
+    BasteChanged          changed lines
+    BasteChangedWord      changed words
+    BasteDiverged         hunks where you went your own way
+    BasteDivergedWord     diverged words
+    BasteDone             hunks that already match
+    BasteIndicator        "changes above / below" text
+    BasteRemoved          removed lines
+    BasteSignDiverged     sign for a diverged hunk
+    BasteSignDone         sign for a done hunk
+    BasteSignPending      sign for a pending hunk
+
+==============================================================================
+8. LUA API                                                       *baste-api*
+
+All functions live in `require("baste")`: setup, ask, check, next, files,
+sync, close, reset, demo, next_hunk, prev_hunk, next_file, prev_file.
+Each has a matching `<Plug>(baste-...)` map, and all but the four motions
+are also `:Baste` actions.
+
+==============================================================================
+9. HEALTH                                                       *baste-health*
+
+`:checkhealth baste` checks the Neovim version, that the Claude command
+runs, and that your options are valid.
+
+ vim:tw=78:ts=8:ft=help:norl:
+
