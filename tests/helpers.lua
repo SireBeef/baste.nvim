@@ -68,17 +68,6 @@ function M.project(files)
   return vim.fs.normalize(assert(vim.uv.fs_realpath(dir))), buf
 end
 
----@param opts? baste.UserConfig
----@return integer buf the demo's menu.lua
-function M.demo(opts)
-  baste.setup(vim.tbl_deep_extend("force", { rewrite = { delay_ms = 100000 } }, opts or {}))
-  baste.demo()
-  local buf = vim.api.nvim_get_current_buf()
-  M.on_cleanup(close_set(buf))
-  baste.sync()
-  return buf
-end
-
 ---@return { msg: string, level: integer }[] seen
 function M.capture_notify()
   local seen = {}
@@ -117,6 +106,75 @@ end
 
 function M.edit(file, find, replace)
   return ("FILE: %s\n<<<<<<< FIND\n%s\n=======\n%s\n>>>>>>> REPLACE\n"):format(file, find, replace)
+end
+
+M.staged_files = {
+  ["menu.lua"] = {
+    "local M = {}",
+    "",
+    "function M.new(items)",
+    "  return { items = items, selected = 1 }",
+    "end",
+    "",
+    "function M.move(menu, delta)",
+    "  menu.selected = menu.selected + delta",
+    "  return menu",
+    "end",
+    "",
+    "function M.label(menu)",
+    "  return menu.items[menu.selected]",
+    "end",
+    "",
+    "return M",
+  },
+  ["input.lua"] = {
+    'local menu = require("menu")',
+    "",
+    "local keys = { j = 1, k = -1 }",
+    "",
+    "local function handle(state, key)",
+    "  local delta = keys[key]",
+    "  return menu.move(state, delta)",
+    "end",
+    "",
+    "return handle",
+  },
+}
+
+local STAGED_REPLY = "COMMENT: wrap the selection and guard the unknown-key and empty cases\n"
+  .. M.edit("menu.lua", "  return { items = items, selected = 1 }", "  return { items = items, selected = 1, wrap = true }")
+  .. M.edit(
+    "menu.lua",
+    "  menu.selected = menu.selected + delta",
+    "  local count = #menu.items\n  menu.selected = (menu.selected - 1 + delta) % count + 1"
+  )
+  .. M.edit("menu.lua", "  return menu.items[menu.selected]", '  return menu.items[menu.selected] or ""')
+  .. M.edit("input.lua", "  local delta = keys[key]", "  local delta = keys[key] or 0")
+
+local STAGED_TYPING = {
+  { find = "  return { items = items, selected = 1 }", replace = "  return { items = items, selected = 1, wrap = true }" },
+  { find = "  menu.selected = menu.selected + delta", replace = "  menu.selected = (menu.selected + delta - 1) % #menu.items + 1" },
+}
+
+---@param opts? baste.UserConfig
+---@return integer buf menu.lua
+function M.staged(opts)
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. "/.git", "p")
+  for name, lines in pairs(M.staged_files) do
+    vim.fn.writefile(lines, dir .. "/" .. name)
+  end
+  vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/menu.lua"))
+  local buf = vim.api.nvim_get_current_buf()
+  M.on_cleanup(close_set(buf))
+  M.stub({ STAGED_REPLY }, vim.tbl_deep_extend("force", { rewrite = { delay_ms = 100000 } }, opts or {}))
+  baste.ask("wrap the menu selection around at both ends")
+  M.wait_for_winbar("also: input.lua")
+  local typed = require("baste.core").apply_edits(vim.api.nvim_buf_get_lines(buf, 0, -1, false), STAGED_TYPING)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, typed)
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  baste.sync()
+  return buf
 end
 
 return M

@@ -6,8 +6,8 @@ local function name_of(buf)
   return vim.fs.basename(vim.api.nvim_buf_get_name(buf))
 end
 
-test("changeset: demo builds a two-file set with pending, done and diverged hunks", function()
-  local buf = H.demo()
+test("changeset: a staged session shows a two-file set with pending, done and diverged hunks", function()
+  local buf = H.staged()
   eq(name_of(buf), "menu.lua", "current file")
   assert(pane.win(), "pane is open")
   local bar = H.winbar()
@@ -21,7 +21,7 @@ test("changeset: demo builds a two-file set with pending, done and diverged hunk
 end)
 
 test("changeset: ]c and [c walk non-done hunks, ]f/[f switch file and the pane follows", function()
-  H.demo()
+  H.staged()
   assert(vim.fn.maparg("]c", "n", false, true).desc:find("baste:", 1, true), "]c mapped while a change set touches the file")
   local main = vim.api.nvim_get_current_win()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -66,7 +66,7 @@ test("changeset: ]c chains to your own mapping when no hunk applies", function()
 end)
 
 test("changeset: typing the target makes a hunk done and saving makes it vanish", function()
-  local buf = H.demo()
+  local buf = H.staged()
   local target = H.pane_lines()
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, target)
   H.counts_are("0 pending · 0 diverged · 3 done")
@@ -76,7 +76,7 @@ test("changeset: typing the target makes a hunk done and saving makes it vanish"
 end)
 
 test("changeset: close removes the pane, the signs and the motion maps", function()
-  local buf = H.demo()
+  local buf = H.staged()
   baste.close()
   eq(pane.win(), nil, "pane closed")
   eq(#vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace("baste_signs"), 0, -1, {}), 0, "signs cleared")

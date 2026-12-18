@@ -95,7 +95,7 @@ test("config: modules are loaded without side effects and :Baste works without s
 end)
 
 test("config: buffers outside a change set get no handlers and typing in them is harmless", function()
-  local member = H.demo({ keys = false })
+  local member = H.staged({ keys = false })
   vim.cmd("enew!")
   local other = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_set_lines(other, 0, -1, false, { "typing" })
@@ -107,7 +107,7 @@ test("config: buffers outside a change set get no handlers and typing in them is
 end)
 
 local function geometry(position, size)
-  H.demo({ keys = false, pane = { position = position, size = size } })
+  H.staged({ keys = false, pane = { position = position, size = size } })
   local pane_win = pane.win()
   local main = vim.api.nvim_get_current_win()
   local out = {
@@ -174,7 +174,7 @@ test("docs: doc/baste.txt and README are in sync with the defaults", function()
 end)
 
 test("config: a second setup rebinds the motions of a buffer already in a change set", function()
-  H.demo({ keys = { next_hunk = "]x" } })
+  H.staged({ keys = { next_hunk = "]x" } })
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   vim.cmd("normal ]x")
   eq(vim.api.nvim_win_get_cursor(0)[1], 8, "first setup's key moves to the next hunk")
